@@ -197,6 +197,19 @@
       "TC Kill",
       "flash lights for tire pressure",
       "garage door (HomeLink live)"
-    ]
+    ],
+    "line_lock_trace_2026_12_03": {
+      "status": "INDICATED (traced statically, not bench-confirmed)",
+      "frame": "2F D00B 03 <state>  (release: 2F D00B 00)",
+      "module": "0x7E4 request / 0x7EC response",
+      "session": "extended 10 03",
+      "trace": "Line Lock menu flag RAM 0x06ca==1 -> menu-select (code:6539+) confirms a live function -> calls the actuation engine 0x833c (word 0x419e) -> engine opens extended session (rcall 0x797a, subfn 3) to the module in RAM 0x011a/0x011b, then builds the frame at code:41db-41e5: PCI len 4, svc 0x2F, DID 0xD00B. RAM 0x011a/011b is set once at code:3168 to 0x07E4 (0x0118/0119=0x07EC resp).",
+      "caveats": [
+        "0x7E4 is NOT in the firmware flash module table (0x7E0/0x620/0x7E1/0x747/0x74B/0x740/0x753/0x744/0x762); but 0x7E4/0x7EC is a valid OBD 11-bit ECU address pair, plausibly the ABS/ESP (brake) module - consistent with Line Lock holding brakes. Confirm the module on the bus.",
+        "The 0x833c engine also serves Rock Crawl (0x06ca==2); only one 2F D00B build exists in it, so Line Lock and Rock Crawl may share DID 0xD00B and differ by state/step, or Rock Crawl diverges elsewhere - not fully separated.",
+        "state byte not isolated (0x03 shortTermAdjustment per the 0x2F pattern is the expectation)."
+      ],
+      "bench_confirm": "With a sniffer running, engage Line Lock on the real Tazer; expect 2F D00B 03 .. to 0x7E4 (resp 6F from 0x7EC). Confirms module, DID, and state byte."
+    }
   }
 }
