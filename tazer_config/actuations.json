@@ -199,7 +199,7 @@
       "garage door (HomeLink live)"
     ],
     "line_lock_trace_2026_12_03": {
-      "status": "INDICATED (traced statically, not bench-confirmed)",
+      "status": "PARTIAL/CORRECTED (see chassis_live_functions_2026_12_03)",
       "frame": "2F D00B 03 <state>  (release: 2F D00B 00)",
       "module": "0x7E4 request / 0x7EC response",
       "session": "extended 10 03",
@@ -209,7 +209,26 @@
         "The 0x833c engine also serves Rock Crawl (0x06ca==2); only one 2F D00B build exists in it, so Line Lock and Rock Crawl may share DID 0xD00B and differ by state/step, or Rock Crawl diverges elsewhere - not fully separated.",
         "state byte not isolated (0x03 shortTermAdjustment per the 0x2F pattern is the expectation)."
       ],
-      "bench_confirm": "With a sniffer running, engage Line Lock on the real Tazer; expect 2F D00B 03 .. to 0x7E4 (resp 6F from 0x7EC). Confirms module, DID, and state byte."
+      "bench_confirm": "With a sniffer running, engage Line Lock on the real Tazer; expect 2F D00B 03 .. to 0x7E4 (resp 6F from 0x7EC). Confirms module, DID, and state byte.",
+      "correction": "2F D00B is NOT Line-Lock-unique: the engine 0x833c has 7 triggers and builds this one frame without branching on the feature. It is a SHARED chassis-actuation command to module 0x7E4. Module 0x7E4 and the engine are solid; the Line-Lock-vs-others distinction is NOT."
+    },
+    "chassis_live_functions_2026_12_03": {
+      "features": [
+        "Line Lock",
+        "Rock Crawl",
+        "TC Kill",
+        "Brake Hold",
+        "Turn Assist"
+      ],
+      "status": "MODULE + INFRASTRUCTURE traced (solid); per-feature exact frame NOT statically separable -> bench capture",
+      "module": "0x7E4 request / 0x7EC response  (RAM 0x011a/0x011b, written once at code:3168; read everywhere; the single target for these UDS actuations)",
+      "session": "extended 10 03 (rcall 0x797a subfn3) with TesterPresent keep-alive (0x88ec to 0x7E4)",
+      "engines": {
+        "0x833c (word 0x419e)": "shared step machine; sends 2F D00B to 0x7E4 (7 triggers incl Line Lock menu-confirm code:655b). A common 'engage', not per-feature.",
+        "code:7064 region": "multi-command dispatcher keyed on a selector (cpi R24 0xa0/0xa4/0xa6/0xa8/0xaa); sends via parameterized senders 0x78b4 (R20=sub-selector 0x50/0x51, R22=state) and 0x790c. Per-feature commands are SELECTOR/STATE values here, not distinct DIDs."
+      },
+      "why_not_pinned": "The chassis live functions are multiplexed through shared engines to one module (0x7E4) using selector/state parameters rather than one-DID-per-feature. Isolating TC Kill's vs Brake Hold's exact selector/state statically means tracing selector values back through several menu-index hops - inferential, so per the no-fabrication rule it is NOT recorded as fact.",
+      "bench_confirm": "Now a targeted job: sniff module 0x7E4 (req) / 0x7EC (resp) while toggling each feature on the real Tazer. Expect extended session + 2F D00B (shared engage) + a feature-specific command (selector 0xa0/0xa4/0xa6/0xa8/0xaa via 0x78b4). The differing bytes per feature will be obvious on the bus."
     }
   }
 }
