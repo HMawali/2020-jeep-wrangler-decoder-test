@@ -25,7 +25,7 @@ sys.path.insert(0, TC_DIR)
 sys.path.insert(0, UI_DIR)
 
 from canlink import SlcanLink, CanFrame, S_125K, S_500K, BUS_LABEL, list_ports  # noqa: E402
-from uds import UdsClient, nrc_name  # noqa: E402
+from uds import UdsClient, nrc_name, has_check_config_failed, parse_dtc_response  # noqa: E402
 import sim as simmod  # noqa: E402
 
 
@@ -334,6 +334,25 @@ def cfg_set(name, value, dry_run=True):
             sent.append({'did': fr['did'], 'result': _write_block_retry(did, new, tx, rx)})
         result['status'] = 'TRANSMITTED'
         result['sent'] = sent
+        # post-write config-consistency check (read-only 0x19). DTC B10AA "Check
+        # Configuration Failed" => BCM rejected the config as inconsistent (derived
+        # field / needs alignment) and the write likely won't persist.
+        try:
+            dr = SESSION.uds.request([0x19, 0x02, 0xFF], tx, rx)
+            if dr and not dr.is_negative and dr.data and dr.data[0] == 0x59:
+                failed = has_check_config_failed(dr.data)
+                result['config_check'] = {
+                    'check_config_failed': failed,
+                    'dtc': 'B10AA' if failed else None,
+                    'dtcs': [('%s-%s' % (x['dtc'], x['failure'])) for x in parse_dtc_response(dr.data)],
+                    'message': ('DTC B10AA "Check Configuration Failed" is set - the BCM rejected '
+                                'this config as inconsistent; it likely will NOT persist. Consider reverting.'
+                                if failed else 'No B10AA - config accepted by the BCM so far.')}
+            else:
+                result['config_check'] = {'check_config_failed': None,
+                    'message': ('NRC %s' % nrc_name(dr.nrc)) if (dr and dr.is_negative) else 'no DTC response'}
+        except Exception as e:
+            result['config_check'] = {'check_config_failed': None, 'message': 'DTC check error: %s' % e}
         return result
 
 
@@ -532,9 +551,8 @@ def dtc_read(modname):
         r = SESSION.uds.request([0x19, 0x02, 0xFF], tx, rx)
     codes = []
     if r and not r.is_negative and len(r.data) >= 3 and r.data[0] == 0x59:
-        body = r.data[3:]
-        for i in range(0, len(body) - 2, 3):
-            codes.append('%02X%02X status=%02X' % (body[i], body[i + 1], body[i + 2]))
+        codes = ['%s-%s status=%s' % (x['dtc'], x['failure'], x['status'])
+                 for x in parse_dtc_response(r.data)]
     return {'module': modname, 'id': '0x%03X' % tx,
             'codes': codes, 'raw': r.hex if r else None,
             'result': ('NRC %s' % nrc_name(r.nrc)) if (r and r.is_negative) else ('OK' if r else 'no response')}

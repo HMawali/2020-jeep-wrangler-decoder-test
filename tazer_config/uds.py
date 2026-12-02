@@ -16,6 +16,46 @@ NRC = {0x10:'generalReject',0x11:'serviceNotSupported',0x12:'subFunctionNotSuppo
 
 def nrc_name(n): return NRC.get(n, '0x%02X' % n)
 
+# ---- DTC decoding (ISO 14229 ReadDTCInformation 0x19) ----
+def decode_dtc(b0, b1):
+    """2 high DTC bytes -> SAE J2012 string, e.g. 0x90,0xAA -> 'B10AA'
+    (letter in top 2 bits: 0=P,1=C,2=B,3=U)."""
+    return '%s%d%X%X%X' % ('PCBU'[(b0 >> 6) & 3], (b0 >> 4) & 3, b0 & 0xF,
+                           (b1 >> 4) & 0xF, b1 & 0xF)
+
+def encode_dtc(code):
+    """SAE J2012 string (letter + 4 hex, e.g. 'B10AA') -> 2 high DTC bytes.
+    Inverse of decode_dtc: encode_dtc('B10AA') == (0x90, 0xAA)."""
+    letter = 'PCBU'.index(code[0])
+    d = [int(c, 16) for c in code[1:5]]
+    return ((letter << 6) | ((d[0] & 3) << 4) | (d[1] & 0xF)), (((d[2] & 0xF) << 4) | (d[3] & 0xF))
+
+def parse_dtc_response(data, record_len=4):
+    """Parse a 0x59 0x02 (reportDTCByStatusMask) positive response payload.
+    Standard record = 3-byte DTC + 1 status byte. Returns list of dicts; best-effort
+    (record length can vary by module — use has_check_config_failed for the B10AA test)."""
+    out = []
+    if not data or len(data) < 3 or data[0] != 0x59:
+        return out
+    body = data[3:]  # skip 59 <subfn> <statusAvailabilityMask>
+    for i in range(0, len(body) - (record_len - 1), record_len):
+        b0, b1, ft = body[i], body[i + 1], body[i + 2]
+        st = body[i + 3] if record_len >= 4 else None
+        out.append({'dtc': decode_dtc(b0, b1), 'failure': '%02X' % ft,
+                    'status': ('%02X' % st) if st is not None else None})
+    return out
+
+# FCA proxi "Check Configuration Failed - Incorrect component installed": DTC B10AA
+# (high DTC bytes 0x90 0xAA). Set when the BCM's config is inconsistent / not aligned.
+# Ref: 2026 cross-check of FCA NHTSA TSB MC-11017878 (see repo RESEARCH_CROSSCHECK.md).
+def has_check_config_failed(data):
+    """True if DTC B10AA (bytes 90 AA) appears in a 0x59 ReadDTC response.
+    Framing-independent byte-pair scan, so it works whatever the record length."""
+    if not data or len(data) < 3 or data[0] != 0x59:
+        return False
+    body = data[3:]
+    return any(body[i] == 0x90 and body[i + 1] == 0xAA for i in range(len(body) - 1))
+
 class Response:
     def __init__(self, from_id, data):
         self.from_id = from_id; self.data = bytes(data)

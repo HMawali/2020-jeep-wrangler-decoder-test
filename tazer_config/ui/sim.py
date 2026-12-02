@@ -15,6 +15,7 @@ import os, sys, time, random, threading
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from canlink import CanFrame  # noqa: E402
+from uds import encode_dtc  # noqa: E402
 
 # request-id -> response-id (from firmware 0xf738 table / bench)
 RESP_ID = {0x620: 0x504, 0x7E0: 0x7E8, 0x740: 0x4C0, 0x742: 0x4C2, 0x744: 0x4C4,
@@ -148,9 +149,11 @@ class SimLink:
         elif svc == 0x19:
             recs = []
             for d in self.dtc.get(req, []):
-                code = d.split('-')[0]
-                b = int(code[1:], 16) if len(code) == 5 else 0
-                recs += [(b >> 8) & 0xFF, b & 0xFF, 0x08]
+                parts = d.split('-')
+                code = parts[0]
+                ft = int(parts[1], 16) if len(parts) > 1 else 0   # failure type (3rd DTC byte)
+                b0, b1 = encode_dtc(code) if len(code) == 5 else (0, 0)
+                recs += [b0, b1, ft, 0x08]                        # 3-byte DTC + status (ISO 14229)
             self._send_isotp(rid, bytes([0x59, 0x02, 0xFF]) + bytes(recs))
         elif svc == 0x14:
             self.dtc[req] = []

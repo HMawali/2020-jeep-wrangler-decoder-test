@@ -31,7 +31,7 @@ Vehicle PARKED, key in RUN, SGW bypass installed.
 import argparse, json, sys, os, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # work under `python -I`
 from canlink import SlcanLink, CanFrame, S_125K, S_500K, BUS_LABEL, list_ports
-from uds import UdsClient, nrc_name
+from uds import UdsClient, nrc_name, has_check_config_failed, parse_dtc_response
 import did_catalog
 
 def bus_of(s):
@@ -452,6 +452,26 @@ def cmd_cfg(a):
             continue
         w = uds.write_did(did, new, tx, rx, ignore=ignore)
         print('# write 0x%04X -> %s' % (did, (('NRC %s' % nrc_name(w.nrc)) if (w and w.is_negative) else ('POSITIVE' if w else 'no response'))))
+    # --- post-write config-consistency check (read-only 0x19 ReadDTC) ---
+    # If the BCM sets DTC B10AA "Check Configuration Failed", it rejected this config as
+    # inconsistent (derived/dependent field, or needs proxi alignment) -> the write will
+    # likely NOT take effect/persist. See RESEARCH_CROSSCHECK.md.
+    try:
+        dr = uds.request([0x19, 0x02, 0xFF], tx, rx, ignore=ignore)
+        if dr and not dr.is_negative and dr.data and dr.data[0] == 0x59:
+            if has_check_config_failed(dr.data):
+                print('# !! DTC B10AA "Check Configuration Failed" IS SET on 0x%03X.' % tx)
+                print('#    The BCM rejected this config as inconsistent; it likely will NOT persist.')
+                print('#    Revert snapshot saved at %s (restore the old block to undo).' % revfile)
+            else:
+                dtcs = parse_dtc_response(dr.data)
+                shown = ', '.join('%s-%s' % (d['dtc'], d['failure']) for d in dtcs) or 'none'
+                print('# post-write DTC check (0x19): no B10AA. DTC(s): %s' % shown)
+        else:
+            print('# post-write DTC check: %s'
+                  % (('NRC %s' % nrc_name(dr.nrc)) if (dr and dr.is_negative) else 'no response'))
+    except Exception as e:
+        print('# post-write DTC check error:', e)
     link.close()
 
 def main():

@@ -253,7 +253,17 @@ function showCartResults(results, dry) {
       `<div><b>${r.name}</b> · ${f.did}\n  <span class="del">- ${f.old}</span>\n  <span class="add">+ ${f.new}</span>\n  ${(f.diff || []).join('\n  ')}\n  frame: ${f.frame}</div>`).join('\n');
     const sent = r.sent ? '\n→ ' + r.sent.map(s => `${s.did}: ${s.result}`).join('  ') : '';
     const pv = r.polarity_verified ? '' : '  ⚠ polarity unverified';
-    return `<div class="diffbox">${fr}${sent}${pv}</div>`;
+    const cc = r.config_check;
+    let ccHtml = '';
+    if (cc) {
+      if (cc.check_config_failed === true)
+        ccHtml = `\n<b style="color:var(--red)">⛔ DTC B10AA "Check Configuration Failed" — the BCM rejected this config as inconsistent; it likely will NOT persist. Revert suggested.</b>`;
+      else if (cc.check_config_failed === false)
+        ccHtml = `\n<span class="add">✓ config accepted — no B10AA (${(cc.dtcs || []).length} other DTC)</span>`;
+      else
+        ccHtml = `\n<span class="note">config check: ${cc.message}</span>`;
+    }
+    return `<div class="diffbox">${fr}${sent}${pv}${ccHtml}</div>`;
   }).join('');
   modal(`<h3>${dry ? 'Dry-Run Preview' : 'Transmitted'} · ${results.length} setting(s)</h3>${body}
     <div class="modal-foot"><button class="btn" onclick="closeModal()">Close</button></div>`);

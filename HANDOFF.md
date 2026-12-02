@@ -489,3 +489,15 @@ Headlines:
   set, the BCM rejected the config as inconsistent (derived/dependent field or needs alignment).
 - The research's "which bus?" open question is already answered by us (s6 500k CAN-C); its
   contrary web claims are split/mislabeled — trust our on-vehicle data.
+
+## 2026-12-03 — B10AA config-consistency check wired into `cfg set` (CLI + UI)
+After a config write, the tool now auto-reads DTCs (read-only `0x19 02 FF`) on the BCM and flags
+**DTC B10AA "Check Configuration Failed"**. If set, the BCM rejected the config as inconsistent
+(derived/dependent field, or needs proxi alignment) and the write likely won't persist — a direct,
+fast signal instead of waiting for a key cycle to see if it stuck.
+- CLI `tazerctl cfg set …`: prints `!! DTC B10AA … IS SET` (or "no B10AA" + the DTC list).
+- UI Vehicle Settings commit: the transmit modal shows ⛔ B10AA or ✓ config accepted.
+- Shared decoder added to `uds.py` (`decode_dtc`/`encode_dtc`/`parse_dtc_response`/
+  `has_check_config_failed`); B10AA detection is a framing-independent 90 AA byte-pair scan.
+- Also fixed `dtc_read` (Diagnostics tab) to decode DTCs properly (4-byte ISO records), and made
+  the simulator emit real SAE-encoded 4-byte DTC records. Verified in sim (clean + B10AA-injected).
