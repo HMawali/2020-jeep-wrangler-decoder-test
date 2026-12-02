@@ -1,5 +1,5 @@
 {
-  "_comment": "Live/actuation CAN frames extracted statically from Tazer JL 11.4.7 (ZES-128.bin). Generic TX = word 0xc522; frame = [idLo,idHi,_,DLC,payload...]. Payload shown as UDS/raw bytes; 'XX' = a runtime variable (state/value/routine arg). CONFIDENCE: 'confirmed' = feature name proven (status string in the dedicated handler) + frame extracted; 'frame_only' = exact frame extracted and module/service known, but feature label inferred from service, not proven; 'unresolved' = goes through multi-layer icall dispatch (0x833c/0x88ec/0x87b4) and is NOT statically pinned - needs a bench CAN capture before use. ALL powertrain (0x7E0) / chassis frames are UNVERIFIED and must be bench-confirmed; do NOT send them to a vehicle from this data alone.",
+  "_comment": "Live/actuation CAN frames extracted statically from Tazer JL 11.4.7 (ZES-128.bin). Generic TX = word 0xc522; frame = [idLo,idHi,_,DLC,payload...]. Payload shown as UDS/raw bytes; 'XX' = a runtime variable (state/value/routine arg). CONFIDENCE: 'confirmed' = feature name proven (status string in the dedicated handler) + frame extracted; 'frame_only' = exact frame extracted and module/service known, but feature label inferred from service, not proven; 'unresolved' = flag-driven live function whose exact frame is NOT attributed statically (see 'unresolved' for the corrected architecture) - needs a bench CAN capture or deeper flag trace. ALL powertrain (0x7E0) / chassis frames are UNVERIFIED and must be bench-confirmed; do NOT send them to a vehicle from this data alone.",
   "tx_primitive": "word 0xc522 (frame struct idLo,idHi,_,DLC,8xpayload)",
   "confirmed": {
     "sway_disconnect": {
@@ -167,7 +167,22 @@
     }
   },
   "unresolved": {
-    "note": "These live functions route through multi-layer icall/pointer-table dispatch and were NOT pinned to a specific frame statically. Record from a bench CAN capture before implementing.",
+    "note": "REVISED 2026-12-03 (Mac deep dive): the earlier 'multi-layer icall dispatch' claim was imprecise. The whole firmware has exactly ONE icall (code:7ae9) = a single callback scheduler. These live functions are FLAG-DRIVEN multi-stage state machines: a menu selection sets a state flag, precondition checks gate an 'arm' flag, and a separate handler emits the CAN frame. The frames themselves ARE already captured in frame_only + raw_broadcast (14 candidate frames with their source functions). What is NOT statically pinned with certainty is the frame<->feature ATTRIBUTION (the flag->sender path is several inferential hops). Per the no-fabrication rule, attribution is left for a BENCH CAN CAPTURE (toggle the feature on the real Tazer, record the frame) or a deeper per-feature flag trace. DO NOT guess a mapping.",
+    "architecture": {
+      "scheduler_icall": "code:7ae9 (the only icall; handler ptr at queue-node +8/+9)",
+      "display_routine": "0xb416 (LCD status string)",
+      "config_wrapper": "0x8c00 (word 0x4600)",
+      "generic_tx": "0xc522"
+    },
+    "feature_state_flags_reliable": {
+      "_comment": "Extracted directly from the menu/handler code (reliable). flag==value selects the feature; mapping each to a frame below still needs bench confirmation.",
+      "LineLock": "RAM 0x06ca == 1 (handler code:1789 checks 0x0674==4,0x06bf==0x10,0x0663==4; sets arm flag 0x06b1)",
+      "RockCrawl": "RAM 0x06ca == 2 (same handler/arm path as LineLock)",
+      "Kill3Honk": "RAM 0x069d bit 6 (handler region code:1190-1338)",
+      "WinchMode": "menu code:657b/6583 -> calls FUN_43da (word 0x43da); 'Winch %d'/'Winch set' carry an RPM value",
+      "arm_flag": "0x06b1 (set once a live function is engaged)"
+    },
+    "candidate_frames": "frame_only (D061/D085 on 0x74B, A0B9 on BCM, PCM tire/gear) + raw_broadcast (0x1C0/0x125/0x077/0x277/0x25D/0x22D/0x291/0x1D0/0x328)",
     "features": [
       "Line Lock",
       "Rock Crawl",

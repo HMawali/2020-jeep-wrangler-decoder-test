@@ -501,3 +501,15 @@ fast signal instead of waiting for a key cycle to see if it stuck.
   `has_check_config_failed`); B10AA detection is a framing-independent 90 AA byte-pair scan.
 - Also fixed `dtc_read` (Diagnostics tab) to decode DTCs properly (4-byte ISO records), and made
   the simulator emit real SAE-encoded 4-byte DTC records. Verified in sim (clean + B10AA-injected).
+
+## 2026-12-03 — 13 live functions: architecture resolved (not an icall maze); frames need bench capture
+Correction: firmware has ONE icall (code:7ae9, a single callback scheduler), NOT the "multi-layer
+icall dispatch" the old note claimed. The 13 live functions (Line Lock, Rock Crawl, TC Kill, Brake
+Hold, Winch RPM, Dark Mode, Kill3Honk, TurnCAM, on-demand lockers, Turn Assist, etc.) are FLAG-DRIVEN
+state machines: menu -> state flag -> precondition-gated arm flag (0x06b1) -> a handler sends the
+frame. Reliable flags extracted (in actuations.json 'unresolved'): LineLock=0x06ca:1, RockCrawl=
+0x06ca:2, Kill3Honk=0x069d bit6, WinchMode->FUN_43da. The candidate FRAMES are already captured
+(actuations.json frame_only + raw_broadcast). What's left is frame<->feature ATTRIBUTION — the flag->
+sender path is several inferential hops, so we DON'T guess it. >>> TRUCK: bench-capture = toggle one
+live function on the real Tazer with a sniffer running and record the frame; match it to the candidate
+list. That's the gold standard and now a short job since the candidate frames are already known.
