@@ -465,3 +465,27 @@ the "didn't persist" symptom is a vehicle-side latch condition, not a protocol g
    Tazer writing a setting** (diff its frames/session/timing vs ours), not from more static RE.
 => Net: keep `value_polarity_verified`/`write_takes_effect` discipline, but the feature is likely
    SOUND pending a proper-sleep re-test on a non-derived setting. Don't hunt for a commit frame.
+
+## 2026-12-02 — deep-research cross-check + responsePending FIX (see RESEARCH_CROSSCHECK.md)
+Ran a fact-checked web research pass (tools/firmware like ours + FCA JL UDS protocol) and
+cross-checked it against our firmware trace and truck data. Full writeup: **RESEARCH_CROSSCHECK.md**.
+Headlines:
+- **CONFIRMED by independent sources:** our BCM addressing (req 0x620/resp 0x504), extended session
+  `10 03` (not programming `10 02`), and `2F <did> 03 <state>` force / `2F <did> 00` release. Our
+  release form (returnControlToECU) is actually MORE correct than community scripts' `2F did 03 00`.
+- **BUG FOUND + FIXED in `tazer_config/uds.py`:** the UDS client did NOT wait through
+  `7F <sid> 78` responsePending — it returned the pending frame as the final answer. On a `2E`
+  write the BCM can answer 0x78 while it commits (the truck log showed this), so our client could
+  bail mid-commit. Fixed: `_receive` now loops on 0x78 up to P2* (new `p2_star`, default 5 s) and
+  returns only the real response. Verified in sim + a pending-injection unit test. **This is a
+  prime suspect for the non-persisting writes — re-test on the truck.**
+- **Persistence reconciled:** FCA "Proxi Alignment" (guided routine + keep-module-awake) applies to
+  FULL proxi-string / BCM-replacement writes, NOT single-item DID writes. The Tazer (and we) do a
+  bare `2E` for single items; no commit frame exists (matches our firmware trace). Research
+  REFUTED "a key cycle latches the config," so the earlier sleep-latch emphasis is downgraded:
+  keep the module AWAKE and complete the 0x78 handshake; DRLLoc is likely a DERIVED field (bad test
+  case) — retest LED Fogs (0x0131 b4 0x20).
+- **New check:** after a write, read `0x19` for DTC **B10AA-4A "Check Configuration Failed"** — if
+  set, the BCM rejected the config as inconsistent (derived/dependent field or needs alignment).
+- The research's "which bus?" open question is already answered by us (s6 500k CAN-C); its
+  contrary web claims are split/mislabeled — trust our on-vehicle data.

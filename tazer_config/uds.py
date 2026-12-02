@@ -29,8 +29,13 @@ class Response:
     def hex(self): return self.data.hex().upper()
 
 class UdsClient:
-    def __init__(self, link, pad=0x00, p2=1.0, stmin=0x00):
+    def __init__(self, link, pad=0x00, p2=1.0, stmin=0x00, p2_star=5.0):
         self.link = link; self.pad = pad; self.p2 = p2; self.stmin = stmin
+        # P2* (enhanced timeout): how long to keep waiting after each
+        # negative-response 0x78 (responsePending) before giving up. The server
+        # (e.g. BCM on a 2E config write) answers 7F <sid> 78 while it works,
+        # then sends the real positive/negative. Firmware does the same loop.
+        self.p2_star = p2_star
 
     def request(self, payload, tx_id, rx_id=None, ignore=frozenset()):
         self.link.drain()
@@ -83,7 +88,13 @@ class UdsClient:
                 if kind == 0x00:                                  # single frame
                     n = f.data[0] & 0x0F
                     if len(f.data) >= 1 + n:
-                        return Response(f.id, f.data[1:1+n])
+                        resp = Response(f.id, f.data[1:1+n])
+                        # responsePending (7F <sid> 78): server still working ->
+                        # keep waiting for the real answer (P2*), don't return it.
+                        if resp.is_negative and resp.nrc == 0x78:
+                            end = time.time() + self.p2_star
+                            continue
+                        return resp
                 elif kind == 0x10:                                # first frame
                     expected = ((f.data[0] & 0x0F) << 8) | f.data[1]
                     buf = f.data[2:]; src = f.id; assembling = True
