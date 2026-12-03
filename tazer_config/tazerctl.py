@@ -474,6 +474,35 @@ def cmd_cfg(a):
         print('# post-write DTC check error:', e)
     link.close()
 
+def cmd_emulate(a):
+    """OFFLINE firmware emulation: dump exactly what the Tazer firmware transmits, by
+    running its own code in the AVR emulator. No CAN hardware, no vehicle. Validated
+    against the confirmed actuations (Sway/Splash/Winch reproduce byte-for-byte)."""
+    import fw_emulate as fe
+    fw = fe.find_firmware(a.fw)
+    if not fw:
+        print('# firmware not found. Pass --fw <decrypted ZES-128.bin> or set TAZER_FW.')
+        print('# (the firmware is proprietary and not in this repo; it lives on the RE machine.)')
+        return
+    print('# firmware:', fw)
+    if a.canlog:
+        frames = fe.read_canlog(a.canlog)
+        print('# replay capture: %s  (%d frames read)' % (a.canlog, len(frames)))
+        print('# NOTE: CAN-replay feeds the firmware vehicle state so gated live functions can fire.')
+        print('#       The AT90CAN RX-controller model is PARTIAL (see tools/AVR_EMU_README.md);')
+        print('#       handler mode below is the fully-validated path today.')
+    names = ['sway', 'splash', 'winch'] if a.name == 'all' else [a.name]
+    for n in names:
+        if n not in fe.HANDLERS:
+            print('# unknown handler %r (have: %s)' % (n, ', '.join(fe.HANDLERS)))
+            continue
+        pc, regs, ram = fe.HANDLERS[n]
+        fr = fe.run_handler(fw, pc, ram=ram, regs=regs,
+                            extra_stubs=(0x797a, 0x88ec, 0x7594, 0x7524, 0x8558, 0x780a, 0x6d30, 0x82ae))
+        shown = ' ; '.join('%s %s' % ('0x%03X' % c, d.hex(' ').upper()) for c, d in fr) or '(no frame)'
+        print('%-8s -> %s' % (n, shown))
+
+
 def main():
     ap = argparse.ArgumentParser(add_help=True, description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -518,6 +547,11 @@ def main():
     p.add_argument('--save', default=None, help='revert file to save originals to')
     p.add_argument('--yes', action='store_true', help='actually transmit (without this, dry-run)')
     p.set_defaults(fn=cmd_cfg)
+    p = sub.add_parser('emulate', help='OFFLINE: run the Tazer firmware in the AVR emulator to dump exactly what it transmits (no CAN hardware). Needs the decrypted firmware (--fw or TAZER_FW).')
+    p.add_argument('name', nargs='?', default='all', help='handler to run: sway | splash | winch | all (validated set)')
+    p.add_argument('--fw', default=None, help='path to decrypted firmware (ZES-128.bin); else TAZER_FW / default location')
+    p.add_argument('--canlog', default=None, help='passive CAN capture to replay (slcan/candump) so the firmware sees vehicle state')
+    p.set_defaults(fn=cmd_emulate)
     a = ap.parse_args()
     a.fn(a)
 

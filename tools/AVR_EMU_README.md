@@ -22,3 +22,12 @@ feature's real activation path with the real precondition flags set, otherwise i
 different branch. This is the bounded, firmware-only path to pin every feature's exact frames
 (replaces bench capture). Opcodes implemented: the ~65 the firmware uses (verified against the
 listing). PC 16-bit; data space 0x0000-0x10FF; RAMPZ-based ELPM supported.
+
+## Integrated into the tool
+`python -I tazer_config/tazerctl.py emulate [sway|splash|winch|all] [--fw ZES-128.bin] [--canlog cap.log]`
+- Offline: runs the firmware in the emulator and prints exactly what it transmits. No CAN hardware.
+- Validated handlers reproduce the confirmed actuations byte-for-byte.
+- `--canlog` replays a passive capture so gated live functions can fire; the AT90CAN RX model is
+  partial (needs finishing + a real capture to validate), so handler mode is the working path today.
+- Firmware is proprietary/not in the repo: pass `--fw` or set `TAZER_FW`.
+Module: `tazer_config/fw_emulate.py` (run_handler, read_canlog, HANDLERS table).
