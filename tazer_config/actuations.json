@@ -294,6 +294,12 @@
       "feature_additions_add_NO_frames": "TurnAssist (added 11.3.4) and Kill3Honk (added 11.3.6) introduced NO new selector/routine/CAN frame. Confirmed by diff of the version that added each against the prior version.",
       "conclusion": "PROVES the extraction is COMPLETE and there are no hidden protocols. Every frame the Tazer can send is in the decoded vocabulary. Individual live functions are NOT 1:1 with CAN frames -- each is a SELECTION/SEQUENCE over the fixed vocabulary, wired via a pointer-indexed menu table. So 'what exactly does feature X send' = a combination of the already-known routines; nothing new is hidden per feature.",
       "remaining": "The per-feature menu->selector wiring (which of the 8 fixed selectors a given menu entry triggers, and in what order) is a finite deterministic table in the menu handler -- extractable, bounded, no new vocabulary."
+    },
+    "dispatch_architecture_full_2026_12_03": {
+      "command_var": "0x06db = a COUNTDOWN sequencer. A feature sets a start value; a periodic handler decrements it (code:70ff) and each value that matches a switch case (code:7029+) fires one step/frame. Known starts: LineLock/RockCrawl=0x21, a Kill3Honk-path=0x5.",
+      "layers": "0x06db countdown -> case switch -> parameterized senders (0x78b4=RoutineControl 31 <sub> 30<lo>; 0x790c=31 01 3020; 0x8678/word 0x433c=further 0x14/0x2E frames to 0x75A/0x7E0; 0x8558/0x7524 helpers) -> generic TX 0xc522.",
+      "status": "Frame VOCABULARY fully decoded and version-diff-proven complete. But each named feature is a multi-step SEQUENCE through this nested, parameterized, countdown-driven state machine. Transcribing each feature's exact ordered sequence by hand is a deep multi-layer trace with real transcription-error risk -- unacceptable for brake/powertrain frames under the no-fabrication rule.",
+      "definitive_firmware_only_method": "EMULATION: run the firmware's own handler for a feature in an AVR interpreter and log the generic-TX (0xc522) calls. This produces each feature's EXACT frame sequence deterministically, from firmware, with NO bench and NO guessing -- the firmware computes it for us."
     }
   }
 }
