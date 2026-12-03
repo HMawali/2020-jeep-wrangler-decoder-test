@@ -189,6 +189,17 @@ def cmd_watch(a):
                   open(a.save, 'w'), indent=2)
         print(f'# saved last values -> {a.save}')
 
+def _retry(fn, tries=8, accept=lambda r: r is not None):
+    """Resend a UDS request until `accept(resp)` or `tries` exhausted — the busy 500k
+    bus drops responses, so a single send is unreliable. Returns the last response."""
+    r = None
+    for _ in range(tries):
+        r = fn()
+        if accept(r):
+            return r
+    return r
+
+
 def cmd_write(a):
     """DANGEROUS: write one config block (UDS 2E) via read-modify-write.
     Dry-run by default — prints exactly what it WOULD send and stops. Only --yes transmits.
@@ -202,7 +213,8 @@ def cmd_write(a):
     uds = UdsClient(link)
     ignore = {f.id for f in link.collect(2.0)}; link.drain()
     try:
-        s = uds.diagnostic_session(0x03, tx, rx)
+        s = _retry(lambda: uds.diagnostic_session(0x03, tx, rx),
+                   accept=lambda r: r is not None and not r.is_negative)
         print('# session 0x10 03 -> ' + (('DENIED %s' % nrc_name(s.nrc)) if (s and s.is_negative)
               else (('OK ' + s.hex) if s else 'no response')))
     except Exception as e:
@@ -223,7 +235,8 @@ def cmd_write(a):
 
     did = int(a.did, 16)
     # read current block
-    r = uds.read_did(did, tx, rx, ignore=ignore)
+    r = _retry(lambda: uds.read_did(did, tx, rx, ignore=ignore),
+               accept=lambda x: x is not None and not x.is_negative and len(x.data) >= 3 and x.data[0] == 0x62)
     if r is None or r.is_negative or not (len(r.data) >= 3 and r.data[0] == 0x62):
         print('# ABORT: could not read DID 0x%04X first (%s). Not writing.' %
               (did, (('NRC %s' % nrc_name(r.nrc)) if (r and r.is_negative) else 'no/bad response')))
@@ -258,10 +271,11 @@ def cmd_write(a):
         print('\n# DRY-RUN. Nothing was sent. Re-run with --yes to actually write.')
         link.close(); return
 
-    w = uds.write_did(did, new, tx, rx, ignore=ignore)
+    w = _retry(lambda: uds.write_did(did, new, tx, rx, ignore=ignore))   # retry past bus drops
     print('# write resp: ' + (('NRC 0x%02X (%s)' % (w.nrc, nrc_name(w.nrc))) if (w and w.is_negative)
           else (('POSITIVE ' + w.hex) if w else 'no response')))
-    rb = uds.read_did(did, tx, rx, ignore=ignore)
+    rb = _retry(lambda: uds.read_did(did, tx, rx, ignore=ignore),
+                accept=lambda x: x is not None and not x.is_negative and len(x.data) >= 3 and x.data[0] == 0x62)
     if rb and not rb.is_negative and len(rb.data) >= 3:
         back = bytes(rb.data[3:])
         print('# readback : ' + back.hex(' ').upper() + ('   == new (confirmed)' if back == new else '   != new (!)'))
@@ -299,7 +313,8 @@ def cmd_iocontrol(a):
     uds = UdsClient(link)
     ignore = {f.id for f in link.collect(2.0)}; link.drain()
     try:
-        s = uds.diagnostic_session(0x03, tx, rx)
+        s = _retry(lambda: uds.diagnostic_session(0x03, tx, rx),
+                   accept=lambda r: r is not None and not r.is_negative)
         print('# session 0x10 03 -> ' + (('DENIED %s' % nrc_name(s.nrc)) if (s and s.is_negative)
               else (('OK ' + s.hex) if s else 'no response')))
     except Exception as e:
@@ -404,9 +419,12 @@ def cmd_cfg(a):
         print('# %s [%s]  %s byte%d = 0x%02X, field(&%s)=0x%02X'
               % (name, d['menu_label'], d['read']['did'], b, blk[b], d['read']['mask'], field))
         if d.get('values'):
-            # enum: match by code (handles shifted/raw both ways)
+            # enum: match by code. Try raw-masked, whole-byte, and the field shifted down
+            # by the mask's trailing zeros (multi-bit fields like DRLType 0xE0 encode value>>5).
             inv = {int(k, 0): v for k, v in d['values'].items()}
-            print('#   value: %s' % inv.get(field, inv.get(blk[b], '(unmapped=0x%02X)' % field)))
+            shift = (mask & -mask).bit_length() - 1 if mask else 0
+            val = inv.get(field >> shift, inv.get(field, inv.get(blk[b], '(unmapped=0x%02X)' % field)))
+            print('#   value: %s' % val)
         else:
             print('#   value: %s' % ('ON' if field else 'OFF'))
         link.close(); return
