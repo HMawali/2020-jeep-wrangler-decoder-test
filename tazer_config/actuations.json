@@ -306,6 +306,12 @@
       "confirmed_activation_gates": "0x06ca==1 (LineLock selected), 0x0674==4, 0x06bf==0x10, 0x0663==4, (0x0670|0x0671)!=0 (scheduler queue non-empty), 0x0662==0. When all hold, the handler sets countdown start 0x06db=0x21 and arms 0x06b1=1.",
       "limit": "Arm/countdown/all features share ONE monolithic periodic handler; the countdown unwinds inline across full passes, so the per-feature frame sequence cannot be isolated by a clean entry point. Capturing the true sequence needs full main-loop emulation (faithful timer/CAN/input stubs) so the handler runs tick-by-tick -- a larger build. Until faithful, captured frames are not trustworthy and are NOT published (brake frames).",
       "status": "Activation CONDITIONS firmware-confirmed; exact emitted frame sequence pending full-runtime emulation."
+    },
+    "full_runtime_emulation_RESULT_2026_12_03": {
+      "built": "Full-runtime AVR emulator (tools/avr_emu.py run_rt + tools/rt_run.py). Boots the firmware from reset, satisfies peripheral polls (EEPROM/USART/SPI status), and runs the main loop to steady state (emits 6 periodic broadcast frames).",
+      "key_finding": "The live functions will NOT actuate in emulation because the firmware GATES them on real vehicle state received over CAN (vehicle speed 0x0630>=0x19, gear/brake 0x0674/0x06bf/0x0663, scheduler queue, steering-wheel button input). Injected gate values are overwritten each tick by the firmware's own CAN-RX processing (which reads 0/idle with no vehicle), so the firmware correctly refuses to engage. This is SAFETY GATING, not a hidden protocol.",
+      "implication": "Everything the Tazer SENDS is in the decoded vocabulary (proven). But WHEN it sends each actuation is conditioned on vehicle CAN input. To elicit the exact per-feature sequence you must feed the firmware faithful vehicle CAN -- i.e. on the vehicle, OR by replaying a passive CAN recording through this emulator (which it supports). Pure firmware-alone cannot elicit it because the firmware itself won't fire without the vehicle state. This is WHY these were 'vehicle/bench' items -- by firmware design, not obscurity.",
+      "status": "Vocabulary complete+proven; activation gates confirmed; exact sequences require vehicle CAN input (live or recorded replay)."
     }
   }
 }

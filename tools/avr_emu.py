@@ -25,6 +25,8 @@ class AVR:
         self._set_sp(0x10FF)
         # byte-address (word*2) -> handler(cpu) stub. Return True to force RET.
         self.stubs = {}
+        self.io_read = None   # optional hook(cpu, addr)->val|None for I/O polls
+        self.stuck = None
 
     # ---- helpers ----
     def _set_sp(self, v): self.mem[0x5D] = v & 0xFF; self.mem[0x5E] = (v >> 8) & 0xFF
@@ -51,7 +53,12 @@ class AVR:
     def _pop_pc(self):
         hi = self._pop(); lo = self._pop(); return (hi << 8) | lo
 
-    def ld_data(self, addr):  return self.mem[addr & 0x1FFF]
+    def ld_data(self, addr):
+        a = addr & 0x1FFF
+        if self.io_read is not None and 0x20 <= a <= 0xFF:
+            v = self.io_read(self, a)
+            if v is not None: return v & 0xFF
+        return self.mem[a]
     def st_data(self, addr, v): self.mem[addr & 0x1FFF] = v & 0xFF
 
     def run(self, max_cyc=5_000_000):
@@ -59,6 +66,25 @@ class AVR:
         while not self.halt and self.cyc < max_cyc:
             self.step()
         return self.cyc < max_cyc
+
+    # ---- full-runtime: run with a stuck-loop detector + I/O read hook ----
+    def run_rt(self, max_cyc=20_000_000, stuck_limit=40000, io_read=None):
+        """Run with peripheral support. io_read(cpu, addr)->val|None lets a hook
+        satisfy I/O polls. Stops with self.stuck=pc if one PC spins > stuck_limit
+        (a peripheral wait we must satisfy). Returns reason."""
+        self.halt = False; self.stuck = None
+        self.io_read = io_read
+        hits = {}
+        while not self.halt and self.cyc < max_cyc:
+            pc = self.pc
+            h = hits.get(pc, 0) + 1; hits[pc] = h
+            if h > stuck_limit:
+                self.stuck = pc; return 'stuck@%x' % pc
+            # clear counters periodically so legit long loops (countdown) don't trip
+            if (self.cyc & 0x3FFFF) == 0:
+                hits = {}
+            self.step()
+        return 'halt' if self.halt else 'maxcyc'
 
     def step(self):
         self.cyc += 1
