@@ -14,3 +14,8 @@ watch_*.json
 # UI runtime artifacts
 tazer_config/reverts/
 revert_*.json
+
+# Proprietary Tazer firmware archive (versions) + decrypted images — NEVER commit (public repo)
+/fw_versions/
+*.zfw
+decrypted/
