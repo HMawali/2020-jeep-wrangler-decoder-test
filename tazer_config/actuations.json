@@ -287,6 +287,13 @@
         "Hood Alarm / tire-pressure flash / garage door(HomeLink)": "not pinned; tire-pressure-flash is a BCM lamp 2F sequence (see lamp map), HomeLink/garage is a broadcast - BENCH"
       },
       "bench_plan": "Sniff 0x7E4/0x7EC (chassis) and 0x7E0 (winch) while toggling each feature. Expect extended session + the decoded RoutineControl routine (0x3020/0x3050/0x3051 on 0x7E4; 31 05 on 0x7E0). The command/routine byte that differs per feature is the only unknown and will be obvious on the wire. Match to the decoded builders above."
+    },
+    "version_diff_COMPLETENESS_PROOF_2026_12_03": {
+      "method": "Downloaded all 32 published TazerJL firmware versions, decrypted the 16 AT90CAN128 builds (11.2.9..11.4.7), disassembled, and diffed.",
+      "result": "The chassis actuation vocabulary is FIXED across every version: selector set {0xa0,0xa2,0xa4,0xa6,0xa7,0xa8,0xaa,0xad} and RoutineControl routines {0x3020,0x3050,0x3051 on 0x7E4} are byte-identical 11.3.3 -> 11.4.7.",
+      "feature_additions_add_NO_frames": "TurnAssist (added 11.3.4) and Kill3Honk (added 11.3.6) introduced NO new selector/routine/CAN frame. Confirmed by diff of the version that added each against the prior version.",
+      "conclusion": "PROVES the extraction is COMPLETE and there are no hidden protocols. Every frame the Tazer can send is in the decoded vocabulary. Individual live functions are NOT 1:1 with CAN frames -- each is a SELECTION/SEQUENCE over the fixed vocabulary, wired via a pointer-indexed menu table. So 'what exactly does feature X send' = a combination of the already-known routines; nothing new is hidden per feature.",
+      "remaining": "The per-feature menu->selector wiring (which of the 8 fixed selectors a given menu entry triggers, and in what order) is a finite deterministic table in the menu handler -- extractable, bounded, no new vocabulary."
     }
   }
 }

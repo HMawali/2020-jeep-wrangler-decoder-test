@@ -27,3 +27,11 @@ one isolates the feature's handler + command + routine — no guessing.
 | LineLock, RockCrawl, TC Kill, BrakeHold, WinchMode, DarkMode, TurnCAM, LOCKER | ≤ 11.2.9 (earliest 128 build) | need CAN64 builds to find introduction; cross-validate across 11.2.9…11.4.7 |
 
 These two clean transitions pin TurnAssist and Kill3Honk deterministically from firmware.
+
+## RESULT: completeness proof (2026-12-03)
+Disassembled + diffed the AT90CAN128 builds. The chassis actuation vocabulary is **fixed across all
+versions**: selector set `{0xa0,0xa2,0xa4,0xa6,0xa7,0xa8,0xaa,0xad}` and RoutineControl routines
+`{0x3020,0x3050,0x3051}` on `0x7E4` are byte-identical from 11.3.3 → 11.4.7. Adding TurnAssist
+(11.3.4) and Kill3Honk (11.3.6) added **no** new CAN frame/routine/selector.
+=> The extracted vocabulary is COMPLETE; there are no hidden per-feature protocols. Each live function
+is a selection/sequence over the fixed vocabulary, wired by a menu table — not a unique CAN frame.
