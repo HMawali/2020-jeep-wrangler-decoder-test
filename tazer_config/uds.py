@@ -3,8 +3,12 @@
 uds.py - ISO-TP (ISO 15765-2) + UDS (ISO 14229) client over the slcan link.
 
 Implements single-frame + multi-frame request/response with flow control.
-READ-ONLY services are exposed as helpers; writing (0x2E) is intentionally NOT
-provided here (see HANDOFF.md -> "Why writes are locked").
+Read helpers (0x22 read, 0x19 DTC, session, tester-present) plus the write/
+actuation primitives (0x2E write_did, 0x2F io_control) are exposed here. The
+write/actuation primitives are DANGEROUS and are hard-gated by their callers
+(dry-run default, read-first, revert) — see HANDOFF.md. ISO-TP flow control
+honours the flow-status nibble: ClearToSend streams, Wait extends the wait,
+Overflow aborts.
 """
 import time
 from canlink import CanFrame
@@ -94,6 +98,8 @@ class UdsClient:
             ff = bytes([0x10 | ((n >> 8) & 0x0F), n & 0xFF]) + payload[:6]
             self.link.transmit(CanFrame(tx_id, ff))
             bs, st = self._wait_fc(tx_id)
+            if bs is None:          # flow-control OVERFLOW/abort -> stop sending
+                return
             idx, sn, sent = 6, 1, 0
             while idx < n:
                 take = min(7, n - idx)
@@ -103,15 +109,26 @@ class UdsClient:
                 idx += take; sn = (sn + 1) & 0x0F; sent += 1
                 self._st_delay(st)
                 if bs and sent == bs:
-                    sent = 0; self._wait_fc(tx_id)
+                    sent = 0
+                    bs2, st2 = self._wait_fc(tx_id)
+                    if bs2 is None: return          # OVERFLOW mid-stream -> stop
+                    bs, st = bs2, st2
 
     def _wait_fc(self, tx_id):
+        """Wait for an ISO-TP FlowControl frame. Returns (blockSize, STmin) on
+        ClearToSend (FS=0), loops while Wait (FS=1), and returns (None, None) on
+        Overflow (FS=2) to signal abort. (0,0) if no FC arrives -> stream all."""
         end = time.time() + self.p2
         while time.time() < end:
             for f in self.link.collect(0.02):
                 if f.id == tx_id or not f.data: continue
                 if (f.data[0] & 0xF0) == 0x30:
-                    return (f.data[1] if len(f.data) > 1 else 0,
+                    fs = f.data[0] & 0x0F
+                    if fs == 0x01:                  # WAIT -> keep waiting
+                        end = time.time() + self.p2; continue
+                    if fs == 0x02:                  # OVERFLOW/abort
+                        return (None, None)
+                    return (f.data[1] if len(f.data) > 1 else 0,   # CTS (fs==0)
                             f.data[2] if len(f.data) > 2 else 0)
         return (0, 0)   # no FC -> stream all
 
