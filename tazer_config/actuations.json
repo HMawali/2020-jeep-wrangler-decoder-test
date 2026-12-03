@@ -312,6 +312,12 @@
       "key_finding": "The live functions will NOT actuate in emulation because the firmware GATES them on real vehicle state received over CAN (vehicle speed 0x0630>=0x19, gear/brake 0x0674/0x06bf/0x0663, scheduler queue, steering-wheel button input). Injected gate values are overwritten each tick by the firmware's own CAN-RX processing (which reads 0/idle with no vehicle), so the firmware correctly refuses to engage. This is SAFETY GATING, not a hidden protocol.",
       "implication": "Everything the Tazer SENDS is in the decoded vocabulary (proven). But WHEN it sends each actuation is conditioned on vehicle CAN input. To elicit the exact per-feature sequence you must feed the firmware faithful vehicle CAN -- i.e. on the vehicle, OR by replaying a passive CAN recording through this emulator (which it supports). Pure firmware-alone cannot elicit it because the firmware itself won't fire without the vehicle state. This is WHY these were 'vehicle/bench' items -- by firmware design, not obscurity.",
       "status": "Vocabulary complete+proven; activation gates confirmed; exact sequences require vehicle CAN input (live or recorded replay)."
+    },
+    "at90can_rx_model_2026_12_03": {
+      "built": "CanController in tools/avr_emu.py: register-level AT90CAN RX (CANPAGE/CANSTMOB/CANCDMOB/CANIDT/CANIDM/CANMSG/CANSIT), 11-bit ID packing, MOb acceptance filters, rx_queue + pump(). Firmware boots with it installed.",
+      "honest_limit": "Not yet frame-eliciting: the firmware's CAN-RX poll + periodic scheduler are TIMER-gated, and this emulator advances no timers/interrupts (only active vector is INT4), so the main loop never reaches the CAN-RX poll in a pure boot. Full live replay needs a timer+interrupt layer so the scheduler ticks, AND a real passive capture from the truck to validate that injected frames decode to the right vehicle-state RAM.",
+      "what_works": "Handler mode (tazerctl emulate) dumps any firmware handler's exact frames; validated on sway/splash/winch.",
+      "bottom_line": "Everything the Tazer SENDS is proven-complete and reproducible; eliciting the vehicle-state-gated live functions needs a timer/interrupt SoC layer + one read-only truck capture -- by firmware design, not obscurity."
     }
   }
 }

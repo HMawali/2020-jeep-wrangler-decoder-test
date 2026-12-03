@@ -26,6 +26,7 @@ class AVR:
         # byte-address (word*2) -> handler(cpu) stub. Return True to force RET.
         self.stubs = {}
         self.io_read = None   # optional hook(cpu, addr)->val|None for I/O polls
+        self.io_write = None  # optional hook(cpu, addr, val) for I/O writes
         self.stuck = None
 
     # ---- helpers ----
@@ -59,7 +60,11 @@ class AVR:
             v = self.io_read(self, a)
             if v is not None: return v & 0xFF
         return self.mem[a]
-    def st_data(self, addr, v): self.mem[addr & 0x1FFF] = v & 0xFF
+    def st_data(self, addr, v):
+        a = addr & 0x1FFF; v &= 0xFF
+        self.mem[a] = v
+        if self.io_write is not None and 0x20 <= a <= 0xFF:
+            self.io_write(self, a, v)
 
     def run(self, max_cyc=5_000_000):
         self.halt = False
@@ -73,7 +78,8 @@ class AVR:
         satisfy I/O polls. Stops with self.stuck=pc if one PC spins > stuck_limit
         (a peripheral wait we must satisfy). Returns reason."""
         self.halt = False; self.stuck = None
-        self.io_read = io_read
+        if io_read is not None:
+            self.io_read = io_read          # else keep whatever was installed (e.g. CanController)
         hits = {}
         while not self.halt and self.cyc < max_cyc:
             pc = self.pc
@@ -83,6 +89,9 @@ class AVR:
             # clear counters periodically so legit long loops (countdown) don't trip
             if (self.cyc & 0x3FFFF) == 0:
                 hits = {}
+            # deliver queued CAN-RX frames into free MObs
+            if getattr(self, 'can', None) is not None and (self.cyc & 0x7FF) == 0:
+                self.can.pump()
             self.step()
         return 'halt' if self.halt else 'maxcyc'
 
@@ -381,3 +390,111 @@ def tx_capture(cpu):
 
 def stub_ret(cpu):
     return True   # just return immediately
+
+
+# ================= AT90CAN128 CAN controller RX model =================
+# Faithful enough to deliver received frames to the firmware's polled RX path.
+# Registers: CANPAGE 0xED, CANSTMOB 0xEE, CANCDMOB 0xEF, CANIDT1..4 0xF3..0xF0,
+# CANIDM1..4 0xF7..0xF4, CANMSG 0xFA, CANSIT2/1 0xE0/0xE1, CANGSTA 0xD9, CANGIT 0xDA.
+# Standard 11-bit ID packing: CANIDT1=ID[10:3], CANIDT2[7:5]=ID[2:0].
+class CanController:
+    def __init__(self, cpu, nmobs=15):
+        self.cpu = cpu; self.n = nmobs
+        self.mob = [dict(cdmob=0, stmob=0, idt=[0,0,0,0], idm=[0,0,0,0],
+                         data=[0]*8, mode=0) for _ in range(nmobs)]
+        self.page = 0           # CANPAGE: MOBNB<<4 | AINC<<3 | INDX
+        self.rx_queue = []      # [(id, bytes), ...] frames to deliver
+        self.delivered = []     # log of frames actually accepted by a MOb
+        cpu.io_read = self._rd
+        cpu.io_write = self._wr
+        self._base_read = None  # chain to the peripheral hook
+    def chain(self, base_read):
+        self._base_read = base_read
+    # --- helpers ---
+    def _mnb(self):
+        i = (self.page >> 4) & 0x0F
+        return i if i < self.n else self.n - 1
+    def _indx(self): return self.page & 0x07
+    def _ainc(self): return (self.page >> 3) & 1   # 0 = auto-increment enabled
+    @staticmethod
+    def pack_id(cid):
+        return [(cid >> 3) & 0xFF, (cid & 0x7) << 5, 0, 0]   # IDT1,IDT2,IDT3,IDT4
+    @staticmethod
+    def unpack_id(idt):
+        return (idt[0] << 3) | (idt[1] >> 5)
+    def _match(self, m, cid):
+        fid = self.pack_id(cid)
+        # standard-ID acceptance: compare IDT1 and top3 of IDT2 under the mask
+        if (m['idm'][0] & (fid[0] ^ m['idt'][0])) != 0: return False
+        if (m['idm'][1] & 0xE0 & (fid[1] ^ m['idt'][1])) != 0: return False
+        return True
+    # --- deliver queued frames into free matching RX MObs ---
+    def pump(self):
+        if not self.rx_queue: return
+        for i, m in enumerate(self.mob):
+            if not self.rx_queue: break
+            if m['mode'] != 2: continue          # CONMOB==10 (RX)
+            if m['stmob'] & 0x20: continue        # RXOK still set -> not consumed yet
+            # find first queued frame this MOb accepts
+            for qi, (cid, data) in enumerate(self.rx_queue):
+                if self._match(m, cid):
+                    m['idt'] = self.pack_id(cid)
+                    dlc = min(len(data), 8)
+                    m['cdmob'] = (m['cdmob'] & 0xF0) | dlc
+                    m['data'] = list(data[:dlc]) + [0]*(8-dlc)
+                    m['stmob'] |= 0x20            # RXOK
+                    self.delivered.append((cid, bytes(data[:dlc]), i))
+                    del self.rx_queue[qi]
+                    break
+    def _cansit(self, which):   # which: 0->CANSIT2 (MOb0-7), 1->CANSIT1 (MOb8-14)
+        bits = 0
+        lo, hi = (0, 8) if which == 0 else (8, self.n)
+        for i in range(lo, hi):
+            if self.mob[i]['stmob'] & 0x20:
+                bits |= 1 << (i - lo)
+        return bits
+    # --- register reads ---
+    def _rd(self, cpu, a):
+        if a == 0xED: return self.page
+        if a == 0xE0: return self._cansit(0)
+        if a == 0xE1: return self._cansit(1)
+        if a == 0xD9: return 0x00                 # CANGSTA: enabled, no errors
+        if a == 0xDA: return 0x00                 # CANGIT
+        if a not in (0xEE, 0xEF, 0xF0, 0xF1, 0xF2, 0xF3, 0xFA):
+            return self._base_read(cpu, a) if self._base_read is not None else None
+        m = self.mob[self._mnb()]
+        if a == 0xEE: return m['stmob']            # CANSTMOB
+        if a == 0xEF: return m['cdmob']            # CANCDMOB
+        if a == 0xF3: return m['idt'][0]
+        if a == 0xF2: return m['idt'][1]
+        if a == 0xF1: return m['idt'][2]
+        if a == 0xF0: return m['idt'][3]
+        if a == 0xFA:                              # CANMSG: data[INDX], auto-inc
+            idx = self._indx(); v = m['data'][idx & 7]
+            if self._ainc() == 0:
+                self.page = (self.page & 0xF8) | ((idx + 1) & 7)
+            return v
+        if self._base_read is not None:
+            return self._base_read(cpu, a)
+        return None
+    # --- register writes ---
+    def _wr(self, cpu, a, v):
+        if a == 0xED: self.page = v; return
+        m = self.mob[self._mnb()]
+        if a == 0xEE: m['stmob'] = v; return       # firmware clears RXOK here
+        if a == 0xEF:
+            m['cdmob'] = v; m['mode'] = (v >> 6) & 3  # CONMOB: 2=RX
+            return
+        if a == 0xF3: m['idt'][0] = v; return
+        if a == 0xF2: m['idt'][1] = v; return
+        if a == 0xF1: m['idt'][2] = v; return
+        if a == 0xF0: m['idt'][3] = v; return
+        if a == 0xF7: m['idm'][0] = v; return
+        if a == 0xF6: m['idm'][1] = v; return
+        if a == 0xF5: m['idm'][2] = v; return
+        if a == 0xF4: m['idm'][3] = v; return
+        if a == 0xFA:
+            idx = self._indx(); m['data'][idx & 7] = v
+            if self._ainc() == 0:
+                self.page = (self.page & 0xF8) | ((idx + 1) & 7)
+            return
