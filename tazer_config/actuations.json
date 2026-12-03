@@ -82,7 +82,8 @@
       "frame": "2E 22XX 96 80",
       "src": "FUN_42f4",
       "inferred": "tire size / gear ratio write",
-      "warn": "powertrain - bench only"
+      "warn": "powertrain - bench only",
+      "decoded_2026_12_03": "FUN_42f4 (word 0x42f4): tire-size write = 2E 22<XX> to PCM 0x7E0, XX + data branch-selected by a menu parameter R17 (e.g. XX=0xE9 -> ..02 80; XX=0x88 -> ..96). FUN_433c right after = gear/axle 2E write (DID/data from R16/R15). Frame family DECODED; exact tire-diameter/axle-ratio -> bytes mapping is menu-multiplexed (same situation as the chassis routines) -> bench. POWERTRAIN: never send unverified."
     },
     "pcm_write_B": {
       "module": "0x7E0 (PCM)",
@@ -163,7 +164,18 @@
           "data": "10 01 00 03 00 03 00 XX",
           "src": "FUN_5911"
         }
-      ]
+      ],
+      "gating_flags_2026_12_03": {
+        "note": "Each broadcast is gated by feature state flags (multiple callers each). Leads for bench attribution, not single-feature proof.",
+        "0x1C0": "0x069d (bit6 = Kill3Honk), 0x0662, 0x0679",
+        "0x328": "0x0687 (set in Winch menu region code:6580 -> Winch-associated)",
+        "0x291": "0x06d5",
+        "0x22D/0x1D0": "0x061d",
+        "0x277": "0x0615",
+        "0x125": "0x062b",
+        "0x077": "0x06c1",
+        "best_lead": "0x1C0 broadcast fires when Kill3Honk flag (0x069d bit6) is set -> INDICATED Kill3Honk uses broadcast 0x1C0 (2E 00 00 00 00 00). Bench-confirm."
+      }
     }
   },
   "unresolved": {
