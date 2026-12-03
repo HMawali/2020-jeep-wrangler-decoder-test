@@ -300,6 +300,12 @@
       "layers": "0x06db countdown -> case switch -> parameterized senders (0x78b4=RoutineControl 31 <sub> 30<lo>; 0x790c=31 01 3020; 0x8678/word 0x433c=further 0x14/0x2E frames to 0x75A/0x7E0; 0x8558/0x7524 helpers) -> generic TX 0xc522.",
       "status": "Frame VOCABULARY fully decoded and version-diff-proven complete. But each named feature is a multi-step SEQUENCE through this nested, parameterized, countdown-driven state machine. Transcribing each feature's exact ordered sequence by hand is a deep multi-layer trace with real transcription-error risk -- unacceptable for brake/powertrain frames under the no-fabrication rule.",
       "definitive_firmware_only_method": "EMULATION: run the firmware's own handler for a feature in an AVR interpreter and log the generic-TX (0xc522) calls. This produces each feature's EXACT frame sequence deterministically, from firmware, with NO bench and NO guessing -- the firmware computes it for us."
+    },
+    "line_lock_activation_FAITHFUL_2026_12_03": {
+      "method": "Ran the real arm handler (code:1789) in the validated AVR emulator with firmware-defined gate values.",
+      "confirmed_activation_gates": "0x06ca==1 (LineLock selected), 0x0674==4, 0x06bf==0x10, 0x0663==4, (0x0670|0x0671)!=0 (scheduler queue non-empty), 0x0662==0. When all hold, the handler sets countdown start 0x06db=0x21 and arms 0x06b1=1.",
+      "limit": "Arm/countdown/all features share ONE monolithic periodic handler; the countdown unwinds inline across full passes, so the per-feature frame sequence cannot be isolated by a clean entry point. Capturing the true sequence needs full main-loop emulation (faithful timer/CAN/input stubs) so the handler runs tick-by-tick -- a larger build. Until faithful, captured frames are not trustworthy and are NOT published (brake frames).",
+      "status": "Activation CONDITIONS firmware-confirmed; exact emitted frame sequence pending full-runtime emulation."
     }
   }
 }
