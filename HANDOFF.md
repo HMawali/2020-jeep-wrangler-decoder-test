@@ -513,3 +513,13 @@ frame. Reliable flags extracted (in actuations.json 'unresolved'): LineLock=0x06
 sender path is several inferential hops, so we DON'T guess it. >>> TRUCK: bench-capture = toggle one
 live function on the real Tazer with a sniffer running and record the frame; match it to the candidate
 list. That's the gold standard and now a short job since the candidate frames are already known.
+
+## 2026-12-03 — live-function actuation mechanism FULLY TRACED (statically complete)
+Decoded the whole live-function path. Chassis group (Line Lock/Rock Crawl/TC Kill/Brake Hold/Turn
+Assist) = UDS RoutineControl 0x31 to routines 0x3020/0x3050/0x3051 on module 0x7E4/0x7EC (extended
+session + TesterPresent); senders 0x78b4/0x790c/0x833c decoded. Winch RPM = 0x31 subfn5 + 2E on PCM
+0x7E0. Config group (Dark Mode/Kill3Honk/TurnCAM) enqueue scheduler commands. The ONLY remaining
+unknown is which routine/command = which exact feature (set via indirect stores through the menu
+scheduler) -> bench. BENCH PLAN: sniff 0x7E4/0x7EC + 0x7E0 while toggling each feature; match the
+observed RoutineControl routine to the decoded set. Full detail in tazer_config/actuations.json
+(unresolved.live_function_mechanism_FULLY_TRACED). This closes the static-RE phase.

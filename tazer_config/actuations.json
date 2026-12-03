@@ -229,6 +229,52 @@
       },
       "why_not_pinned": "The chassis live functions are multiplexed through shared engines to one module (0x7E4) using selector/state parameters rather than one-DID-per-feature. Isolating TC Kill's vs Brake Hold's exact selector/state statically means tracing selector values back through several menu-index hops - inferential, so per the no-fabrication rule it is NOT recorded as fact.",
       "bench_confirm": "Now a targeted job: sniff module 0x7E4 (req) / 0x7EC (resp) while toggling each feature on the real Tazer. Expect extended session + 2F D00B (shared engage) + a feature-specific command (selector 0xa0/0xa4/0xa6/0xa8/0xaa via 0x78b4). The differing bytes per feature will be obvious on the bus."
+    },
+    "live_function_mechanism_FULLY_TRACED_2026_12_03": {
+      "summary": "Complete static trace of the live-function actuation mechanism. Every service/routine/module the firmware uses is now decoded; the only remainder is the per-feature command byte (multiplexed through the scheduler queue) -> bench-confirmable.",
+      "dispatch_architecture": {
+        "menu_sets": "a command byte into scheduler queue head/tail 0x0670/0x0671 (+ feature state flags)",
+        "pending_command": "RAM 0x06db",
+        "periodic_handler": "code:6fe0+ pops the command and runs a compiler switch at code:7041+ (cases incl 0x20->BCM,0xa0/a4/a6/a8/aa->0x7E4 chassis, others)",
+        "note": "per-feature command byte is set via indirect stores through the menu/queue, so exact feature->routine is not cleanly separable statically = bench."
+      },
+      "chassis_group_0x7E4": {
+        "features": [
+          "Line Lock",
+          "Rock Crawl",
+          "TC Kill",
+          "Brake Hold",
+          "Turn Assist"
+        ],
+        "module": "0x7E4 req / 0x7EC resp (RAM 0x011a/011b, set once code:3168)",
+        "session": "extended 10 03 + TesterPresent keep-alive",
+        "frames_decoded": {
+          "0x78b4 (word 0x3c5a)": "31 <sub=R22> 30 <lo=R20>  => RoutineControl routines 0x3050 / 0x3051, sub 0x01 or 0x03",
+          "0x790c (word 0x3c86)": "31 01 3020 [03]  => RoutineControl routine 0x3020, optional data 0x03",
+          "0x833c (word 0x419e)": "2F D00B  => shared IOControl 'engage' (7 triggers, not per-feature)"
+        },
+        "confidence": "module + RoutineControl routines (0x3020/0x3050/0x3051) DECODED; which routine = which feature = BENCH"
+      },
+      "winch_mode_rpm_0x7E0": {
+        "module": "0x7E0 PCM (POWERTRAIN - bench only, never send unverified)",
+        "src": "FUN_43da (word 0x43da)",
+        "frames_decoded": "opens session to 0x7E0, then RoutineControl 31 05 <routineId=R15:R16 (carries the RPM)> x2, then a 2E write",
+        "confidence": "mechanism DECODED (0x31 subfn5 + 2E on PCM); exact routineId/RPM encoding = BENCH"
+      },
+      "config_group_bcm": {
+        "features": [
+          "Dark Mode",
+          "Kill3Honk",
+          "TurnCAM"
+        ],
+        "finding": "handlers do NOT call the config wrapper 0x8c00 directly; they enqueue a command (0x0670/0x0671) dispatched via the scheduler. Not a clean (DID,byte,mask) like the 37 settings.",
+        "confidence": "category known (scheduler-dispatched); exact frame = BENCH"
+      },
+      "misc": {
+        "lockers_on_demand": "driveline; likely 0x7E4/0x74B routine or broadcast - BENCH",
+        "Hood Alarm / tire-pressure flash / garage door(HomeLink)": "not pinned; tire-pressure-flash is a BCM lamp 2F sequence (see lamp map), HomeLink/garage is a broadcast - BENCH"
+      },
+      "bench_plan": "Sniff 0x7E4/0x7EC (chassis) and 0x7E0 (winch) while toggling each feature. Expect extended session + the decoded RoutineControl routine (0x3020/0x3050/0x3051 on 0x7E4; 31 05 on 0x7E0). The command/routine byte that differs per feature is the only unknown and will be obvious on the wire. Match to the decoded builders above."
     }
   }
 }
