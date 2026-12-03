@@ -294,8 +294,8 @@ class AVR:
             if st: f.st_data(addr, f.R(d))
             else:  f.setR(d, f.ld_data(addr))
             return
-        # unary group 1001 010d dddd xxxx : COM NEG SWAP INC ASR LSR ROR DEC
-        if (op & 0xFE08) == 0x9400:
+        # unary group 1001 010d dddd xxxx : COM NEG SWAP INC ASR LSR ROR DEC (sub incl 0xA)
+        if (op & 0xFE00) == 0x9400 and (op & 0xF) in (0, 1, 2, 3, 5, 6, 7, 0xA):
             d = (op >> 4) & 0x1F; sub = op & 0xF; Rd = f.R(d)
             if sub == 0x0:   r = (~Rd) & 0xFF; f._setf(0,1); f._zns(r); f._setf(3,0); f._setf(4,(r>>7)&1)
             elif sub == 0x1: r = (-Rd) & 0xFF; f._setf(0, r != 0); f._zns(r)
