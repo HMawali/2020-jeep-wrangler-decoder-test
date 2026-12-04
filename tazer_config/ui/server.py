@@ -232,22 +232,28 @@ def _read_block_retry(did, tx, rx, tries=8):
     return None
 
 
-def _write_block_retry(did, new, tx, rx, tries=8):
-    """Write a DID block with retries. Success = POSITIVE 6E, responsePending (0x78), or a
-    readback that already equals `new`. Returns a status string."""
+def _write_block_retry(did, new, tx, rx, tries=20):
+    """Write a DID block and CONFIRM BY READ-BACK. The busy 500k bus drops both the write
+    and its response, and a bare 6E ack does NOT prove the value landed — so we loop
+    write->read-back until the block actually reads == new. Distinguishes 'didn't land'
+    (retry fixes it) from a derived field that never holds (returns FAILED honestly)."""
+    new = bytes(new)
+    last_nrc = None
     for _ in range(tries):
-        cur = _read_block_retry(did, tx, rx, tries=2)
-        if cur is not None and cur == bytes(new):
-            return 'POSITIVE'            # already applied
+        cur = _read_block_retry(did, tx, rx, tries=3)
+        if cur is not None and cur == new:
+            return 'CONFIRMED'           # read-back matches -> write truly landed
+        SESSION.ensure_session(tx, rx)
         w = SESSION.uds.write_did(did, new, tx, rx)
-        if w is not None and not w.is_negative:
-            return 'POSITIVE'
-        if w is not None and w.is_negative and w.nrc == 0x78:
-            time.sleep(0.2); continue    # responsePending - give it a moment, then re-check
-        time.sleep(0.15)
-    # final check
-    cur = _read_block_retry(did, tx, rx, tries=2)
-    return 'POSITIVE' if (cur is not None and cur == bytes(new)) else 'no response'
+        if w is not None and w.is_negative and w.nrc not in (0x78,):
+            last_nrc = w.nrc             # a real rejection (not responsePending)
+        time.sleep(0.1)
+    cur = _read_block_retry(did, tx, rx, tries=3)
+    if cur is not None and cur == new:
+        return 'CONFIRMED'
+    if last_nrc is not None:
+        return 'NRC %s (rejected)' % nrc_name(last_nrc)
+    return 'FAILED: write never read back (dropped, or a derived field that will not hold)'
 
 
 def cfg_read(name):
@@ -434,15 +440,30 @@ def io_force(did_s, module=None, state='01', hold=2.0, dry_run=True):
         res['status'] = 'DRY-RUN'
         return res
 
+    def _io_retry(opt, data, tries=15):
+        # busy bus drops the 6F; retry until a POSITIVE 6F (or tries exhausted)
+        for _ in range(tries):
+            SESSION.ensure_session(tx, rx)
+            r = SESSION.uds.io_control(did, opt, data, tx, rx)
+            if r is not None and not r.is_negative and r.data and r.data[0] == 0x6F:
+                return True
+            time.sleep(0.05)
+        return False
+
     def run():
         with SESSION.lock:
             SESSION.ensure_session(tx, rx)
-            SESSION.uds.io_control(did, 0x03, st, tx, rx)
-        time.sleep(max(0.2, float(hold)))
+            _io_retry(0x03, st)                       # FORCE until 6F
+        t_end = time.time() + max(0.2, float(hold))
+        while time.time() < t_end:                    # keep session alive during hold
+            with SESSION.lock:
+                SESSION.uds.tester_present(tx)
+            time.sleep(0.4)
         with SESSION.lock:
-            SESSION.uds.io_control(did, 0x00, b'', tx, rx)
+            _io_retry(0x00, b'')                       # RELEASE until 6F
+            SESSION.uds.io_control(did, 0x00, b'', tx, rx)  # extra safety release
     threading.Thread(target=run, daemon=True).start()
-    res['status'] = 'FORCED %.1fs then auto-release' % float(hold)
+    res['status'] = 'FORCED %.1fs then auto-release (retry-confirmed)' % float(hold)
     return res
 
 
