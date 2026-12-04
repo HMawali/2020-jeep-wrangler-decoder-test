@@ -176,6 +176,22 @@ class UdsClient:
     def tester_present(self, tx_id, suppress=True):
         try: self.request([0x3E, 0x80 if suppress else 0x00], tx_id)
         except Exception: pass
+
+    def sleep_keepalive(self, seconds, tx_id, interval=2.0):
+        """Sleep `seconds`, pulsing TesterPresent (0x3E 80) every `interval` so the BCM's
+        S3 session timeout cannot expire during a long write/hold. JScan does the same via
+        its background _enableTesterPresent looper (TesterPresentDelay); lightshow.py does it
+        in its loop. Without this, a multi-second write on a busy bus silently drops the
+        extended session and the 0x2E/0x2F is rejected or ignored. See JSCAN_COMPARISON.md."""
+        import time as _t
+        end = _t.monotonic() + max(0.0, seconds)
+        self.tester_present(tx_id)
+        while True:
+            remaining = end - _t.monotonic()
+            if remaining <= 0:
+                break
+            _t.sleep(min(interval, remaining))
+            self.tester_present(tx_id)
     def read_did(self, did, tx_id, rx_id=None, ignore=frozenset()):
         return self.request([0x22, (did >> 8) & 0xFF, did & 0xFF], tx_id, rx_id, ignore)
     def write_did(self, did, data, tx_id, rx_id=None, ignore=frozenset()):

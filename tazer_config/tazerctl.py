@@ -189,11 +189,15 @@ def cmd_watch(a):
                   open(a.save, 'w'), indent=2)
         print(f'# saved last values -> {a.save}')
 
-def _retry(fn, tries=8, accept=lambda r: r is not None):
+def _retry(fn, tries=8, accept=lambda r: r is not None, keepalive=None):
     """Resend a UDS request until `accept(resp)` or `tries` exhausted — the busy 500k
-    bus drops responses, so a single send is unreliable. Returns the last response."""
+    bus drops responses, so a single send is unreliable. Returns the last response.
+    `keepalive`, if given, is called before each attempt — pass a TesterPresent pulse so a
+    long retry run on a busy bus can't let the extended session time out (see JSCAN_COMPARISON.md)."""
     r = None
     for _ in range(tries):
+        if keepalive is not None:
+            keepalive()
         r = fn()
         if accept(r):
             return r
@@ -271,10 +275,11 @@ def cmd_write(a):
         print('\n# DRY-RUN. Nothing was sent. Re-run with --yes to actually write.')
         link.close(); return
 
-    w = _retry(lambda: uds.write_did(did, new, tx, rx, ignore=ignore))   # retry past bus drops
+    ka = lambda: uds.tester_present(tx)   # keep the session alive across retries
+    w = _retry(lambda: uds.write_did(did, new, tx, rx, ignore=ignore), keepalive=ka)   # retry past bus drops
     print('# write resp: ' + (('NRC 0x%02X (%s)' % (w.nrc, nrc_name(w.nrc))) if (w and w.is_negative)
           else (('POSITIVE ' + w.hex) if w else 'no response')))
-    rb = _retry(lambda: uds.read_did(did, tx, rx, ignore=ignore),
+    rb = _retry(lambda: uds.read_did(did, tx, rx, ignore=ignore), keepalive=ka,
                 accept=lambda x: x is not None and not x.is_negative and len(x.data) >= 3 and x.data[0] == 0x62)
     if rb and not rb.is_negative and len(rb.data) >= 3:
         back = bytes(rb.data[3:])
@@ -325,7 +330,7 @@ def cmd_iocontrol(a):
         print('# force resp : ' + (('NRC 0x%02X (%s)' % (w.nrc, nrc_name(w.nrc))) if (w and w.is_negative)
               else (('POSITIVE ' + w.hex) if w else 'no response')))
         print('# holding %.1fs — watch the truck for which lamp/output energised…' % a.hold)
-        time.sleep(a.hold)
+        uds.sleep_keepalive(a.hold, tx)   # pulse 3E so the session can't drop mid-hold
     finally:
         r = uds.io_control(did, rel_opt, b'', tx, rx, ignore=ignore)
         print('# release resp: ' + (('NRC 0x%02X (%s)' % (r.nrc, nrc_name(r.nrc))) if (r and r.is_negative)
